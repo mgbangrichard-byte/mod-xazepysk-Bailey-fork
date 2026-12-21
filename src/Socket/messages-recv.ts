@@ -571,6 +571,81 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		await query(stanza)
 	}
 
+	// Handles incoming <status> stanzas pushed by the server for newsletter posts.
+	const handleNewsletterStatus = async (node: BinaryNode) => {
+		const { id, from, server_id, t, is_sender, offline, type, edit } = node.attrs as any
+		const serverId = server_id ? +server_id : undefined
+		const timestamp = t ? +t : undefined
+		const isSender = is_sender === 'true'
+		const offlineIndex = offline !== undefined ? +offline : undefined
+
+		const metaNode = getBinaryNodeChild(node, 'meta')
+		const meta = metaNode
+			? {
+					...(metaNode.attrs.msg_edit_t ? { editedAt: +(metaNode.attrs.msg_edit_t as string) } : {}),
+					...(metaNode.attrs.original_msg_t ? { originalTimestamp: +(metaNode.attrs.original_msg_t as string) } : {}),
+					...(metaNode.attrs.interaction_type ? { interactionType: metaNode.attrs.interaction_type } : {}),
+					...(metaNode.attrs.parent_server_id ? { parentServerId: +(metaNode.attrs.parent_server_id as string) } : {}),
+					...(metaNode.attrs.response_server_id ? { responseServerId: +(metaNode.attrs.response_server_id as string) } : {})
+				}
+			: undefined
+
+		const viewsNode = getBinaryNodeChild(node, 'views_count')
+		const viewsCount = viewsNode?.attrs?.count !== undefined ? +(viewsNode.attrs.count as string) : undefined
+		const responsesNode = getBinaryNodeChild(node, 'responses_count')
+		const responsesCount = responsesNode?.attrs?.count !== undefined ? +(responsesNode.attrs.count as string) : undefined
+		const reactionsNode = getBinaryNodeChild(node, 'reactions')
+		const reactionCounts = getBinaryNodeChildren(reactionsNode ?? ({ content: [] } as any), 'reaction').map((r: any) => ({
+			code: r.attrs.code,
+			count: +(r.attrs.count as string)
+		}))
+
+		let content: any = null
+		let mediaType: string | undefined
+		if (type === 'reaction') {
+			const reactionNode = getBinaryNodeChild(node, 'reaction')
+			content = { type: 'reaction', code: reactionNode?.attrs?.code }
+		} else if (type === 'text' || type === 'media') {
+			const plaintextNode = getBinaryNodeChild(node, 'plaintext')
+			if (type === 'media') mediaType = plaintextNode?.attrs?.mediatype as string | undefined
+			if (edit === '7' || edit === '8') {
+				content = { type: 'revoke', edit }
+			} else if (plaintextNode?.content) {
+				try {
+					const buf = Buffer.isBuffer(plaintextNode.content)
+						? (plaintextNode.content as Buffer)
+						: Buffer.from(plaintextNode.content as any)
+					const message = (proto.Message.decode(buf) as any).toJSON?.() ?? proto.Message.decode(buf)
+					content = { type, message, ...(mediaType ? { mediaType } : {}) }
+				} catch (err) {
+					logger.error({ err }, 'Failed to decode newsletter status plaintext')
+					content = { type, raw: true, ...(mediaType ? { mediaType } : {}) }
+				}
+			}
+		}
+
+		const ackType = type === 'reaction' ? 'reaction' : edit ? 'revoke' : type
+		await sendNode({
+			tag: 'ack',
+			attrs: { id, to: from, class: 'status', type: (ackType as string) || 'text' },
+			content: undefined
+		} as any)
+
+		;(ev as any).emit('newsletter.status', {
+			id: from,
+			messageId: id,
+			serverId,
+			timestamp,
+			isSender,
+			...(offlineIndex !== undefined ? { offlineIndex } : {}),
+			...(meta ? { meta } : {}),
+			...(viewsCount !== undefined ? { viewsCount } : {}),
+			...(responsesCount !== undefined ? { responsesCount } : {}),
+			...(reactionCounts.length ? { reactionCounts } : {}),
+			content
+		})
+	}
+
 	const sendRetryRequest = async (node: BinaryNode, forceIncludeKeys = false) => {
 		const { fullMessage } = decodeMessageNode(node, authState.creds.me!.id, authState.creds.me!.lid || '')
 		const { key: msgKey } = fullMessage
@@ -2010,6 +2085,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 	ws.on('CB:notification', async (node: BinaryNode) => {
 		await processNode('notification', node, 'handling notification', handleNotification)
+	})
+
+	ws.on('CB:status', async (node: BinaryNode) => {
+		await handleNewsletterStatus(node).catch((error: unknown) => onUnexpectedError(error, 'handling newsletter status'))
 	})
 	ws.on('CB:ack,class:message', (node: BinaryNode) => {
 		handleBadAck(node).catch(error => onUnexpectedError(error, 'handling bad ack'))
