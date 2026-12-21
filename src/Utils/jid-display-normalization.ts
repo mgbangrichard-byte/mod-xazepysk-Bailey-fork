@@ -13,7 +13,7 @@ const createLidPnDebug = (logger: any) => {
 
 const fallbackPnFromLidJid = (jid: string) => {
 	const decoded = jidDecode(jid)
-	const rawUser = decoded?.user || (typeof jid === 'string' ? jid.split('@')[0] : '')
+	const rawUser = decoded?.user || (typeof jid === 'string' ? jid.split('@')[0] : '') || ''
 	const user = rawUser.split(':')[0]
 	if (!user) {
 		return jid
