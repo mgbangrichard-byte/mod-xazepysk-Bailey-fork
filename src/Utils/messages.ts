@@ -391,6 +391,86 @@ function hasOptionalProperty<T, K extends PropertyKey>(obj: T, key: K): obj is W
 	return typeof obj === 'object' && obj !== null && key in obj && (obj as any)[key] !== null
 }
 
+
+const prepareProductMessage = async (message: any, options: MessageContentGenerationOptions) => {
+	if (!message.businessOwnerJid) {
+		throw new Boom('"businessOwnerJid" is missing from the content', { statusCode: 400 })
+	}
+	const { imageMessage } = await prepareWAMessageMedia(
+		{ image: message.image || message.product?.productImage },
+		options
+	)
+	const { image: _image, ...content } = message
+	content.product = {
+		currencyCode: 'IDR',
+		priceAmount1000: 1000,
+		title: 'Product',
+		...message.product,
+		productImage: imageMessage
+	}
+	return content
+}
+
+const prepareNativeFlowButtons = (message: any) => {
+	const buttons = message.nativeFlow
+	const isButtonsFieldArray = Array.isArray(buttons)
+	const correctedField = isButtonsFieldArray ? buttons : buttons?.buttons || []
+	const messageParamsJson: any = {}
+	if (hasOptionalProperty(message, 'offerText') && !!(message as any).offerText) {
+		Object.assign(messageParamsJson, {
+			limited_time_offer: {
+				text: (message as any).offerText,
+				url: (message as any).offerUrl || '',
+				copy_code: (message as any).offerCode,
+				expiration_time: (message as any).offerExpiration
+			}
+		})
+	}
+	if (hasOptionalProperty(message, 'optionText') && !!(message as any).optionText) {
+		Object.assign(messageParamsJson, {
+			bottom_sheet: {
+				in_thread_buttons_limit: 1,
+				divider_indices: Array.from({ length: correctedField.length }, (_, index: number) => index),
+				list_title: (message as any).optionTitle || 'Select Options',
+				button_title: (message as any).optionText
+			}
+		})
+	}
+	return {
+		buttons: correctedField.map((button: any) => {
+			const buttonText = button.text || button.buttonText
+			const buttonIcon = button.icon?.toUpperCase?.()
+			if (hasOptionalProperty(button, 'id') && !!button.id) {
+				return { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: buttonText || 'Click', id: button.id, icon: buttonIcon, ...(button.toast ? { toast: button.toast } : {}) }) }
+			} else if (hasOptionalProperty(button, 'copy') && !!button.copy) {
+				return { name: 'cta_copy', buttonParamsJson: JSON.stringify({ display_text: buttonText || 'Copy', copy_code: button.copy, icon: buttonIcon, ...(button.toast ? { toast: button.toast } : {}) }) }
+			} else if (hasOptionalProperty(button, 'url') && !!button.url) {
+				return { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: buttonText || 'Visit', url: button.url, merchant_url: button.url, webview_interaction: button.useWebview, ...(button.toast ? { toast: button.toast } : {}), icon: buttonIcon }) }
+			} else if (hasOptionalProperty(button, 'call') && !!button.call) {
+				return { name: 'cta_call', buttonParamsJson: JSON.stringify({ display_text: buttonText || 'Call', phone_number: button.call, icon: buttonIcon }) }
+			} else if (hasOptionalProperty(button, 'sections') && !!button.sections) {
+				return { name: 'single_select', buttonParamsJson: JSON.stringify({ title: buttonText, sections: button.sections }) }
+			} else if (hasOptionalProperty(button, 'productId') && !!button.productId) {
+				return { name: 'automated_greeting_message_view_catalog', buttonParamsJson: JSON.stringify({ business_phone_number: button.businessJid, catalog_product_id: button.productId }) }
+			} else if (hasOptionalProperty(button, 'catalog') && !!button.catalog) {
+				return { name: 'catalog_message', buttonParamsJson: JSON.stringify({ ...button }) }
+			} else if (hasOptionalProperty(button, 'name') && !!button.name) {
+				return { name: button.name, buttonParamsJson: button.paramsJson }
+			}
+			return button
+		}),
+		messageParamsJson: JSON.stringify(messageParamsJson),
+		messageVersion: 1
+	}
+}
+
+export const hasValidInteractiveHeader = (message: any) => {
+	return !!(message?.imageMessage || message?.videoMessage || message?.documentMessage || message?.productMessage || message?.locationMessage)
+}
+
+export const hasValidCarouselHeader = (message: any) => {
+	return !!(message?.imageMessage || message?.videoMessage || message?.productMessage)
+}
 export const generateWAMessageContent = async (
 	message: AnyMessageContent,
 	options: MessageContentGenerationOptions
@@ -408,18 +488,94 @@ export const generateWAMessageContent = async (
 
 	let m: WAMessageContent = {}
 	if (hasNonNullishProperty(message, 'interactiveButtons')) {
-		const interactive = message
+		const interactive = message as any
+		const bodyText = interactive.text || interactive.caption || ''
+		const buttons = (interactive.interactiveButtons || []).map((btn: any) => ({
+			name: btn.name,
+			buttonParamsJson:
+				typeof btn.buttonParamsJson === 'string' ? btn.buttonParamsJson : JSON.stringify(btn.buttonParamsJson ?? {})
+		}))
+		let headerContent: any = {}
+		let mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : false
+		if (interactive.image) {
+			const src = typeof interactive.image === 'object' && (interactive.image as any).url ? { image: { url: (interactive.image as any).url } } : { image: interactive.image }
+			const uploaded = await prepareWAMessageMedia(src as any, options)
+			headerContent = { ...uploaded }
+			mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : true
+		} else if (interactive.video) {
+			const src = typeof interactive.video === 'object' && (interactive.video as any).url ? { video: { url: (interactive.video as any).url } } : { video: interactive.video }
+			const uploaded = await prepareWAMessageMedia(src as any, options)
+			headerContent = { ...uploaded }
+			mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : true
+		} else if (interactive.document) {
+			const docPayload: any = typeof interactive.document === 'object' && (interactive.document as any).url ? { document: { url: (interactive.document as any).url } } : { document: interactive.document }
+			if (interactive.mimetype) docPayload.mimetype = interactive.mimetype
+			const uploaded = await prepareWAMessageMedia(docPayload, options)
+			if (interactive.jpegThumbnail) {
+				;(uploaded as any).documentMessage.jpegThumbnail =
+					typeof interactive.jpegThumbnail === 'string' ? Buffer.from(interactive.jpegThumbnail, 'base64') : interactive.jpegThumbnail
+			}
+			headerContent = { ...uploaded }
+			mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : true
+		} else if (interactive.location) {
+			headerContent = {
+				locationMessage: {
+					degreesLatitude: interactive.location.degressLatitude || interactive.location.degreesLatitude || 0,
+					degreesLongitude: interactive.location.degressLongitude || interactive.location.degreesLongitude || 0,
+					name: interactive.location.name || ''
+				}
+			}
+			mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : true
+		} else if (interactive.product) {
+			let productImage: any
+			if (interactive.product.productImage) {
+				const imgSrc =
+					typeof interactive.product.productImage === 'object' && (interactive.product.productImage as any).url
+						? { image: { url: (interactive.product.productImage as any).url } }
+						: { image: interactive.product.productImage }
+				const uploaded: any = await prepareWAMessageMedia(imgSrc as any, options)
+				productImage = uploaded.imageMessage
+			}
+			headerContent = {
+				productMessage: {
+					product: {
+						productImage,
+						productId: interactive.product.productId,
+						title: interactive.product.title,
+						description: interactive.product.description,
+						currencyCode: interactive.product.currencyCode || 'IDR',
+						priceAmount1000: interactive.product.priceAmount1000,
+						retailerId: interactive.product.retailerId,
+						url: interactive.product.url,
+						productImageCount: interactive.product.productImageCount || 1
+					},
+					businessOwnerJid: interactive.businessOwnerJid || '0@s.whatsapp.net'
+				}
+			}
+			mediaAttached = typeof interactive.hasMediaAttachment === 'boolean' ? interactive.hasMediaAttachment : true
+		} else if (interactive.header && typeof interactive.header === 'object') {
+			headerContent = interactive.header
+		}
+
+		const header: any = {
+			title: interactive.title || (typeof interactive.header === 'string' ? interactive.header : '') || '',
+			subtitle: interactive.subtitle || '',
+			hasMediaAttachment: mediaAttached,
+			...headerContent
+		}
+
 		m.interactiveMessage = {
-			body: interactive.text ? { text: interactive.text } : undefined,
-			header: interactive.header,
-			footer: interactive.footer,
+			body: { text: bodyText },
+			footer: typeof interactive.footer === 'string' ? { text: interactive.footer || '' } : interactive.footer || { text: '' },
+			header,
 			bloksWidget: interactive.bloksWidget,
 			nativeFlowMessage: {
-				buttons: interactive.interactiveButtons,
+				buttons,
 				messageParamsJson: interactive.messageParamsJson,
 				messageVersion: 1
 			},
-			carouselMessage: interactive.carousels ? { cards: interactive.carousels, messageVersion: 1 } : undefined
+			carouselMessage: interactive.carousels ? { cards: interactive.carousels, messageVersion: 1 } : undefined,
+			contextInfo: interactive.contextInfo
 		}
 	} else if (hasNonNullishProperty(message, 'buttonsMessage')) {
 		m.buttonsMessage = message.buttonsMessage
@@ -427,6 +583,160 @@ export const generateWAMessageContent = async (
 		m.templateMessage = message.templateMessage
 	} else if (hasNonNullishProperty(message, 'listMessage')) {
 		m.listMessage = message.listMessage
+	} else if (hasNonNullishProperty(message, 'interactiveMessage')) {
+		const im: any = (message as any).interactiveMessage
+		let media: any = null
+		if (im.thumbnail) {
+			const src = typeof im.thumbnail === 'object' && im.thumbnail.url ? { image: { url: im.thumbnail.url } } : { image: im.thumbnail }
+			media = await prepareWAMessageMedia(src as any, options)
+		} else if (im.image) {
+			const src = typeof im.image === 'object' && (im.image as any).url ? { image: { url: (im.image as any).url } } : { image: im.image }
+			media = await prepareWAMessageMedia(src as any, options)
+		} else if (im.video) {
+			const src = typeof im.video === 'object' && (im.video as any).url ? { video: { url: (im.video as any).url } } : { video: im.video }
+			media = await prepareWAMessageMedia(src as any, options)
+		} else if (im.document) {
+			const docPayload: any = typeof im.document === 'object' && (im.document as any).url ? { document: { url: (im.document as any).url } } : { document: im.document }
+			if (im.jpegThumbnail) {
+				docPayload.jpegThumbnail = typeof im.jpegThumbnail === 'object' && (im.jpegThumbnail as any).url ? { url: (im.jpegThumbnail as any).url } : im.jpegThumbnail
+			}
+			media = await prepareWAMessageMedia(docPayload, options)
+			if (im.fileName && (media as any).documentMessage) (media as any).documentMessage.fileName = im.fileName
+			if (im.mimetype && (media as any).documentMessage) (media as any).documentMessage.mimetype = im.mimetype
+		}
+
+		const interactiveMessage: any = {
+			body: { text: im.title || im.body || '' },
+			footer: { text: im.footer || '' }
+		}
+		if (im.buttons && im.buttons.length > 0) {
+			interactiveMessage.nativeFlowMessage = { buttons: im.buttons }
+			if (im.nativeFlowMessage) interactiveMessage.nativeFlowMessage = { ...interactiveMessage.nativeFlowMessage, ...im.nativeFlowMessage }
+		} else if (im.nativeFlowMessage) {
+			interactiveMessage.nativeFlowMessage = im.nativeFlowMessage
+		}
+		if (media) {
+			interactiveMessage.header = { title: im.header || '', hasMediaAttachment: true, ...media }
+		} else {
+			interactiveMessage.header = { title: im.header || '', hasMediaAttachment: false }
+		}
+		const finalContextInfo: any = {}
+		if (im.contextInfo) Object.assign(finalContextInfo, im.contextInfo)
+		if (im.externalAdReply) {
+			finalContextInfo.externalAdReply = {
+				title: im.externalAdReply.title || '',
+				body: im.externalAdReply.body || '',
+				mediaType: im.externalAdReply.mediaType || 1,
+				thumbnailUrl: im.externalAdReply.thumbnailUrl || '',
+				mediaUrl: im.externalAdReply.mediaUrl || '',
+				sourceUrl: im.externalAdReply.sourceUrl || '',
+				showAdAttribution: im.externalAdReply.showAdAttribution || false,
+				renderLargerThumbnail: im.externalAdReply.renderLargerThumbnail || false,
+				...im.externalAdReply
+			}
+		}
+		if (Object.keys(finalContextInfo).length > 0) interactiveMessage.contextInfo = finalContextInfo
+		m.interactiveMessage = interactiveMessage
+	} else if (hasNonNullishProperty(message, 'requestPaymentMessage')) {
+		const data: any = (message as any).requestPaymentMessage
+		let notes: any = {}
+		if (data.sticker?.stickerMessage) {
+			notes = { stickerMessage: { ...data.sticker.stickerMessage } }
+		} else if (data.note) {
+			notes = { extendedTextMessage: { text: data.note } }
+		}
+		m.requestPaymentMessage = WAProto.Message.RequestPaymentMessage.fromObject({
+			expiryTimestamp: data.expiry || 0,
+			amount1000: data.amount || 0,
+			currencyCodeIso4217: data.currency || 'IDR',
+			requestFrom: data.from || '0@s.whatsapp.net',
+			noteMessage: notes,
+			background: data.background ?? { id: 'DEFAULT', placeholderArgb: 0xfff0f0f0 }
+		} as any)
+	} else if (hasNonNullishProperty(message, 'pollResult') || hasNonNullishProperty(message, 'pollResultMessage')) {
+		const pollData: any = (message as any).pollResultMessage || (message as any).pollResult
+		m.pollResultSnapshotMessage = {
+			name: pollData.name,
+			pollVotes: (pollData.pollVotes || []).map((vote: any) => ({
+				optionName: vote.optionName,
+				optionVoteCount: typeof vote.optionVoteCount === 'number' ? vote.optionVoteCount.toString() : vote.optionVoteCount
+			}))
+		} as any
+	} else if (hasNonNullishProperty(message, 'productMessage')) {
+		const pm: any = (message as any).productMessage
+		// plogme-style rich productMessage (interactive product) vs simple product
+		if (pm.productId || pm.title || pm.thumbnail) {
+			let productImage: any
+			if (Buffer.isBuffer(pm.thumbnail)) {
+				const { imageMessage } = await generateWAMessageContent({ image: pm.thumbnail } as any, options)
+				productImage = imageMessage
+			} else if (pm.thumbnail && typeof pm.thumbnail === 'object' && (pm.thumbnail as any).url) {
+				const { imageMessage } = await generateWAMessageContent({ image: { url: (pm.thumbnail as any).url } } as any, options)
+				productImage = imageMessage
+			}
+			m.productMessage = WAProto.Message.ProductMessage.create({
+				product: {
+					productImage,
+					productId: pm.productId,
+					title: pm.title,
+					description: pm.description,
+					currencyCode: pm.currencyCode || 'IDR',
+					priceAmount1000: pm.priceAmount1000,
+					retailerId: pm.retailerId,
+					url: pm.url,
+					productImageCount: 1
+				} as any,
+				businessOwnerJid: pm.businessOwnerJid || '0@s.whatsapp.net'
+			} as any)
+			// if buttons/body/footer provided, wrap as interactive product viewOnce like plogme
+			if (pm.buttons || pm.body || pm.footer) {
+				m = {
+					viewOnceMessage: {
+						message: {
+							interactiveMessage: {
+								body: { text: pm.body || '' },
+								footer: { text: pm.footer || '' },
+								header: {
+									title: pm.title || '',
+									hasMediaAttachment: true,
+									productMessage: m.productMessage
+								},
+								nativeFlowMessage: { buttons: pm.buttons || [] }
+							}
+						}
+					}
+				} as any
+			}
+		} else {
+			// passthrough proto-style
+			m.productMessage = pm
+		}
+	} else if (hasNonNullishProperty(message, 'groupStatusMessage')) {
+		const storyData: any = (message as any).groupStatusMessage
+		let waMsgContent: any
+		if (storyData.message) {
+			waMsgContent = storyData
+		} else {
+			waMsgContent = await generateWAMessageContent(storyData, options)
+		}
+		m.groupStatusMessageV2 = {
+			message: waMsgContent.message || waMsgContent
+		} as any
+	} else if (hasNonNullishProperty(message as any, 'carouselMessage')) {
+		const cm: any = (message as any).carouselMessage
+		const cards = Array.isArray(cm) ? cm : (cm.cards || [])
+		m.interactiveMessage = {
+			body: { text: cm.body?.text || cm.text || '' },
+			footer: { text: cm.footer?.text || '' },
+			carouselMessage: { cards, messageVersion: cm.messageVersion || 1 }
+		} as any
+	} else if (hasNonNullishProperty(message as any, 'albumMessage') && Array.isArray((message as any).albumMessage)) {
+		// album parent metadata; actual children sent by sendMessage orchestration
+		const items: any[] = (message as any).albumMessage
+		m.albumMessage = {
+			expectedImageCount: items.filter((a: any) => 'image' in a).length,
+			expectedVideoCount: items.filter((a: any) => 'video' in a).length
+		} as any
 	} else if (hasNonNullishProperty(message, 'text')) {
 		const extContent = { text: message.text } as WATextMessage
 
@@ -547,16 +857,16 @@ export const generateWAMessageContent = async (
 		const { videoMessage } = await prepareWAMessageMedia({ video: message.video }, options)
 		m.ptvMessage = videoMessage
 	} else if (hasNonNullishProperty(message, 'product')) {
-		const { imageMessage } = await prepareWAMessageMedia({ image: message.product.productImage }, options)
-		m.productMessage = WAProto.Message.ProductMessage.create({
-			...message,
-			product: {
-				...message.product,
-				productImage: imageMessage
-			}
-		})
+		m.productMessage = (await prepareProductMessage(message as any, options)) as any
 	} else if (hasNonNullishProperty(message, 'listReply')) {
-		m.listResponseMessage = { ...message.listReply }
+		const lr: any = (message as any).listReply
+		m.listResponseMessage = {
+			title: lr?.title,
+			description: lr?.description,
+			listType: proto.Message.ListResponseMessage.ListType.SINGLE_SELECT,
+			singleSelectReply: { selectedRowId: lr?.id || lr?.singleSelectReply?.selectedRowId },
+			...lr
+		} as any
 	} else if (hasNonNullishProperty(message, 'event')) {
 		m.eventMessage = {}
 		const startTime = Math.floor(message.event.startDate.getTime() / 1000)
@@ -580,39 +890,38 @@ export const generateWAMessageContent = async (
 		m.eventMessage.isScheduleCall = message.event.isScheduleCall ?? false
 		m.eventMessage.location = message.event.location
 	} else if (hasNonNullishProperty(message, 'poll')) {
-		message.poll.selectableCount ||= 0
-		message.poll.toAnnouncementGroup ||= false
-
-		if (!Array.isArray(message.poll.values)) {
+		const poll: any = (message as any).poll
+		poll.selectableCount ||= 0
+		poll.toAnnouncementGroup ||= false
+		if (!Array.isArray(poll.values)) {
 			throw new Boom('Invalid poll values', { statusCode: 400 })
 		}
-
-		if (message.poll.selectableCount < 0 || message.poll.selectableCount > message.poll.values.length) {
-			throw new Boom(`poll.selectableCount in poll should be >= 0 and <= ${message.poll.values.length}`, {
-				statusCode: 400
-			})
+		if (poll.selectableCount < 0 || poll.selectableCount > poll.values.length) {
+			throw new Boom(`poll.selectableCount in poll should be >= 0 and <= ${poll.values.length}`, { statusCode: 400 })
 		}
-
-		m.messageContextInfo = {
-			// encKey
-			messageSecret: message.poll.messageSecret || randomBytes(32)
+		m.messageContextInfo = { messageSecret: poll.messageSecret || randomBytes(32) }
+		const pollCreationMessage: any = {
+			name: poll.name,
+			selectableOptionsCount: poll.selectableCount,
+			options: poll.values.map((optionName: string) => ({ optionName })),
+			...(poll.endDate ? { endTime: poll.endDate.getTime ? poll.endDate.getTime() : poll.endDate } : {}),
+			...(poll.hideVoter !== undefined ? { hideParticipantName: poll.hideVoter } : {}),
+			...(poll.canAddOption !== undefined ? { allowAddOption: poll.canAddOption } : {})
 		}
-
-		const pollCreationMessage = {
-			name: message.poll.name,
-			selectableOptionsCount: message.poll.selectableCount,
-			options: message.poll.values.map(optionName => ({ optionName }))
-		}
-
-		if (message.poll.toAnnouncementGroup) {
-			// poll v2 is for community announcement groups (single select and multiple)
+		if (poll.toAnnouncementGroup) {
 			m.pollCreationMessageV2 = pollCreationMessage
 		} else {
-			if (message.poll.selectableCount === 1) {
-				//poll v3 is for single select polls
+			if (poll.pollType === 1) {
+				if (!poll.correctAnswer) throw new Boom('No "correctAnswer" provided for quiz', { statusCode: 400 })
+				;(m as any).pollCreationMessageV5 = {
+					...pollCreationMessage,
+					correctAnswer: { optionName: poll.correctAnswer.toString() },
+					pollType: 1,
+					selectableOptionsCount: 1
+				}
+			} else if (poll.selectableCount === 1) {
 				m.pollCreationMessageV3 = pollCreationMessage
 			} else {
-				// poll for multiple choice polls
 				m.pollCreationMessage = pollCreationMessage
 			}
 		}
@@ -649,6 +958,85 @@ export const generateWAMessageContent = async (
 			caption: pack.caption,
 			stickers
 		})
+	} else if (hasNonNullishProperty(message as any, 'pollResult')) {
+		const pr: any = (message as any).pollResult
+		const pollResultSnapshotMessage: any = {
+			name: pr.name,
+			pollVotes: (pr.votes || []).map((vote: any) => ({ optionName: vote.name, optionVoteCount: typeof vote.voteCount === 'number' ? vote.voteCount : parseInt(vote.voteCount) }))
+		}
+		if (pr.pollType === 1) {
+			pollResultSnapshotMessage.pollType = (proto.Message as any).PollType?.QUIZ
+			;(m as any).pollResultSnapshotMessageV3 = pollResultSnapshotMessage
+		} else {
+			pollResultSnapshotMessage.pollType = (proto.Message as any).PollType?.POLL
+			;(m as any).pollResultSnapshotMessage = pollResultSnapshotMessage
+		}
+	} else if (hasNonNullishProperty(message as any, 'pollUpdate')) {
+		const pu: any = (message as any).pollUpdate
+		if (!pu?.key) throw new Boom('Message key is required', { statusCode: 400 })
+		if (!pu?.vote) throw new Boom('Encrypted vote payload is required', { statusCode: 400 })
+		;(m as any).pollUpdateMessage = { metadata: pu.metadata, pollCreationMessageKey: pu.key, senderTimestampMs: Date.now(), vote: pu.vote }
+	} else if (hasNonNullishProperty(message as any, 'sendPayment')) {
+		const payment: any = (message as any).sendPayment
+		;(m as any).sendPaymentMessage = proto.Message.SendPaymentMessage.fromObject({ requestMessageKey: payment.requestMessageKey, noteMessage: payment.noteMessage, background: payment.background, transactionData: payment.transactionData })
+	} else if (hasNonNullishProperty(message as any, 'declinePayment')) {
+		const dp: any = (message as any).declinePayment
+		;(m as any).declinePaymentRequestMessage = proto.Message.DeclinePaymentRequestMessage.fromObject({ key: dp.key || dp })
+	} else if (hasNonNullishProperty(message as any, 'cancelPayment')) {
+		const cp: any = (message as any).cancelPayment
+		;(m as any).cancelPaymentRequestMessage = proto.Message.CancelPaymentRequestMessage.fromObject({ key: cp.key || cp })
+	} else if (hasNonNullishProperty(message as any, 'paymentInviteServiceType')) {
+		;(m as any).paymentInviteMessage = { expiryTimestamp: Date.now(), serviceType: (message as any).paymentInviteServiceType }
+	} else if (hasNonNullishProperty(message as any, 'orderText')) {
+		const om: any = message as any
+		if (!Buffer.isBuffer(om.thumbnail)) throw new Boom('Must provide thumbnail buffer in order message', { statusCode: 400 })
+		;(m as any).orderMessage = { itemCount: 1, messageVersion: 1, orderTitle: om.orderTitle || 'Order', status: proto.Message.OrderMessage.OrderStatus.INQUIRY, surface: proto.Message.OrderMessage.OrderSurface.CATALOG, token: generateMessageIDV2(), totalAmount1000: om.totalAmount1000 ?? 1000, totalCurrencyCode: om.totalCurrencyCode || 'IDR', ...om, message: om.orderText }
+		delete (m as any).orderMessage.orderText
+	} else if (hasNonNullishProperty(message as any, 'requestPaymentFrom')) {
+		const rpm: any = { ...(message as any) }
+		const requestPaymentMessage: any = { amount: rpm.amount || { currencyCode: rpm.currencyCodeIso4217 || 'IDR', offset: 1000, value: rpm.amount1000 ?? 1000 }, amount1000: rpm.amount1000 ?? 1000, currencyCodeIso4217: rpm.currencyCodeIso4217 || 'IDR', expiryTimestamp: rpm.expiryTimestamp || Date.now(), noteMessage: { ...(m as any) }, requestFrom: rpm.requestPaymentFrom, ...rpm }
+		delete requestPaymentMessage.requestPaymentFrom
+		m = { requestPaymentMessage } as any
+	} else if (hasNonNullishProperty(message as any, 'eventInvite') || hasNonNullishProperty(message as any, 'eventInviteMessage')) {
+		const invite: any = (message as any).eventInvite || (message as any).eventInviteMessage
+		if (!invite?.eventId && !invite?.id) throw new Boom('eventInvite requires an eventId', { statusCode: 400 })
+		const startTime = invite.startDate instanceof Date ? Math.floor(invite.startDate.getTime() / 1000) : (invite.startTime != null ? Number(invite.startTime) : undefined)
+		const endTime = invite.endDate instanceof Date ? Math.floor(invite.endDate.getTime() / 1000) : (invite.endTime != null ? Number(invite.endTime) : undefined)
+		;(m as any).eventInviteMessage = proto.Message.EventInviteMessage.fromObject({ eventId: invite.eventId || invite.id, eventTitle: invite.title || invite.eventTitle || '', caption: invite.text || invite.caption || '', startTime, endTime, isCanceled: invite.isCancelled ?? invite.isCanceled ?? false, jpegThumbnail: invite.thumbnail || invite.jpegThumbnail, callLink: invite.callLink, coverImageHandle: invite.coverImageHandle, locationName: invite.locationName, lastUpdatedTsUsec: invite.lastUpdatedTsUsec, status: invite.status, contextInfo: invite.contextInfo })
+	} else if (hasNonNullishProperty(message as any, 'requestLocation')) {
+		;(m as any).requestLocationMessage = proto.Message.RequestLocationMessage.fromObject({})
+	} else if (hasNonNullishProperty(message as any, 'requestLocationUpdate')) {
+		const request: any = (message as any).requestLocationUpdate || {}
+		const updateType: any = (proto.Message as any).RequestLocationUpdateMessage?.UpdateType
+		;(m as any).requestLocationUpdateMessage = proto.Message.RequestLocationUpdateMessage.fromObject({ key: request.key, updateType: request.cancel ? updateType?.CANCEL : (request.updateType ?? updateType?.UNKNOWN), senderTimestampMs: request.senderTimestampMs ?? Date.now() })
+	} else if (hasNonNullishProperty(message as any, 'chatTheme')) {
+		const theme: any = (message as any).chatTheme || {}
+		const themeSetting: any = {}
+		if (theme.colorSchemeId || theme.chatThemeId) {
+			const colorSchemeId = theme.colorSchemeId || (String(theme.chatThemeId).includes('@') ? theme.chatThemeId : `${theme.chatThemeId}@Tonal`)
+			themeSetting.colorSchemeId = String(colorSchemeId)
+		}
+		if (theme.solidColor) {
+			const solidColor: any = typeof theme.solidColor === 'object' ? theme.solidColor : {}
+			const hexToArgb = (value: any, fallback?: number) => { if (typeof value === 'number') return value >>> 0; if (typeof value !== 'string') return fallback; const hex = value.replace('#', ''); if (hex.length === 6) return (0xff000000 | parseInt(hex, 16)) >>> 0; if (hex.length === 8) return parseInt(hex, 16) >>> 0; return fallback }
+			const solid: any = { backgroundLightArgb: hexToArgb(solidColor.colorLight || solidColor.color, 0xffffffff), backgroundDarkArgb: hexToArgb(solidColor.colorDark || solidColor.color, 0xff000000), isDoodleEnabled: solidColor.isDoodleEnabled ?? false }
+			if (solidColor.doodleColorLight != null) solid.doodleLightArgb = hexToArgb(solidColor.doodleColorLight)
+			if (solidColor.doodleColorDark != null) solid.doodleDarkArgb = hexToArgb(solidColor.doodleColorDark)
+			themeSetting.solidColor = proto.Message.ChatSolidColorWallpaper.fromObject(solid)
+		}
+		if (theme.animatedWallpaper) {
+			const wallpaper: any = theme.animatedWallpaper
+			themeSetting.animatedWallpaper = proto.Message.ChatAnimatedWallpaper.fromObject({ animatedWallpaperId: wallpaper.id || wallpaper.animatedWallpaperId, dimLevel: wallpaper.dimLevel ?? (wallpaper.opacity != null ? wallpaper.opacity / 100 : 0) })
+		}
+		if (Object.keys(themeSetting).length) m.protocolMessage = { type: proto.Message.ProtocolMessage.Type.CHAT_THEME_SETTING, chatThemeSetting: proto.Message.ChatThemeSetting.fromObject(themeSetting) } as any
+	} else if (hasNonNullishProperty(message as any, 'newsletterFollowerInvite') || hasNonNullishProperty(message as any, 'newsletterFollowerInviteMessage') || hasNonNullishProperty(message as any, 'newsletterFollowerInviteMessageV2')) {
+		const isV2 = hasNonNullishProperty(message as any, 'newsletterFollowerInviteMessageV2')
+		const invite: any = isV2 ? (message as any).newsletterFollowerInviteMessageV2 : ((message as any).newsletterFollowerInvite ?? (message as any).newsletterFollowerInviteMessage)
+		const field = isV2 ? 'newsletterFollowerInviteMessageV2' : 'newsletterFollowerInviteMessage'
+		;(m as any)[field] = (proto.Message as any).NewsletterFollowerInviteMessage.fromObject(invite)
+	} else if (hasNonNullishProperty(message as any, 'cards')) {
+		// marker: handled by convenience builder below to avoid invalid media fallthrough
+		m = {}
 	} else if (hasNonNullishProperty(message, 'sharePhoneNumber')) {
 		m.protocolMessage = {
 			type: proto.Message.ProtocolMessage.Type.SHARE_PHONE_NUMBER
@@ -680,6 +1068,109 @@ export const generateWAMessageContent = async (
 		}
 	}
 
+
+	// Convenience builders (ported from plogme): buttons/sections/templateButtons/nativeFlow/cards
+	const msgAny: any = message as any
+	if (msgAny?.buttons) {
+		const buttonsMessage: any = {
+			buttons: (msgAny.buttons as any[]).map((b: any) => {
+				const buttonText = b.text || b.buttonText
+				if (b?.sections != null) {
+					return { nativeFlowInfo: { name: 'single_select', paramsJson: JSON.stringify({ title: buttonText, sections: b.sections }) }, type: ((proto.Message.ButtonsMessage as any).ButtonsType as any)?.NATIVE_FLOW ?? 2 }
+				} else if (b?.name != null) {
+					return { nativeFlowInfo: { name: b.name, paramsJson: b.paramsJson }, type: ((proto.Message.ButtonsMessage as any).ButtonsType as any)?.NATIVE_FLOW ?? 2 }
+				}
+				return { buttonId: b.id || b.buttonId, buttonText: typeof buttonText === 'string' ? { displayText: buttonText } : buttonText, type: (b.type ?? (((proto.Message.ButtonsMessage as any).ButtonsType as any)?.RESPONSE ?? 1)) }
+			})
+		}
+		if (msgAny?.text != null) {
+			buttonsMessage.contentText = msgAny.text
+			buttonsMessage.headerType = ((proto.Message.ButtonsMessage as any).HeaderType as any)?.EMPTY ?? 2
+		} else {
+			if (msgAny?.caption != null) buttonsMessage.contentText = msgAny.caption
+			const type = Object.keys(m)[0]?.replace('Message', '').toUpperCase()
+			if (type) buttonsMessage.headerType = ((proto.Message.ButtonsMessage as any).HeaderType as any)?.[type] ?? 0
+			Object.assign(buttonsMessage, m)
+		}
+		if (msgAny?.footer != null) buttonsMessage.footerText = msgAny.footer
+		m = { buttonsMessage } as any
+	} else if (msgAny?.sections) {
+		m = { listMessage: { sections: msgAny.sections, buttonText: msgAny.buttonText, title: msgAny.title, footerText: msgAny.footer, description: msgAny.text, listType: ((proto.Message.ListMessage as any).ListType as any)?.SINGLE_SELECT ?? 0 } } as any
+	} else if (msgAny?.templateButtons) {
+		const hydratedTemplate: any = {
+			hydratedButtons: (msgAny.templateButtons as any[]).map((b: any, i: number) => {
+				const buttonText = b.text || b.buttonText
+				if (b?.id != null) return { index: i, quickReplyButton: { displayText: buttonText || 'Click', id: b.id } }
+				if (b?.url != null) return { index: i, urlButton: { displayText: buttonText || 'Visit', url: b.url } }
+				if (b?.call != null) return { index: i, callButton: { displayText: buttonText || 'Call', phoneNumber: b.call } }
+				b.index = b.index || i
+				return b
+			})
+		}
+		if (msgAny?.text != null) {
+			hydratedTemplate.hydratedContentText = msgAny.text
+		} else {
+			if (msgAny?.caption != null) {
+				hydratedTemplate.hydratedTitleText = msgAny.title
+				hydratedTemplate.hydratedContentText = msgAny.caption
+			}
+			Object.assign(hydratedTemplate, m)
+		}
+		if (msgAny?.footer != null) hydratedTemplate.hydratedFooterText = msgAny.footer
+		hydratedTemplate.templateId = msgAny.id || 'template-' + Date.now()
+		m = { templateMessage: { hydratedFourRowTemplate: hydratedTemplate, hydratedTemplate } } as any
+	} else if (msgAny?.nativeFlow) {
+		const interactiveMessage: any = { nativeFlowMessage: prepareNativeFlowButtons(msgAny) }
+		if (msgAny?.bizJid != null) interactiveMessage.collectionMessage = { bizJid: msgAny.bizJid, id: msgAny.id, messageVersion: 1 }
+		else if (msgAny?.shopSurface != null) interactiveMessage.shopStorefrontMessage = { surface: msgAny.shopSurface, id: msgAny.id, messageVersion: 1 }
+		if (msgAny?.text != null) {
+			interactiveMessage.body = { text: msgAny.text }
+		} else {
+			if (msgAny?.caption != null) {
+				const isValidHeader = hasValidInteractiveHeader(m)
+				if (!isValidHeader) throw new Boom('Invalid media type for interactive message header', { statusCode: 400 })
+				interactiveMessage.header = { title: msgAny.title || '', subtitle: msgAny.subtitle || '', hasMediaAttachment: isValidHeader }
+				interactiveMessage.body = { text: msgAny.caption }
+			}
+			if (msgAny?.thumbnail) interactiveMessage.jpegThumbnail = msgAny.thumbnail
+			Object.assign(interactiveMessage.header || (interactiveMessage.header = {}), m)
+		}
+		if (msgAny?.footer != null) interactiveMessage.footer = { text: msgAny.footer }
+		m = { interactiveMessage } as any
+	} else if (msgAny?.cards) {
+		const carouselCardType = typeof msgAny.carouselCardType === 'string'
+			? (({ horizontal: ((proto.Message.InteractiveMessage as any).CarouselMessage?.CarouselCardType as any)?.HSCROLL_CARDS ?? 1, hscroll: ((proto.Message.InteractiveMessage as any).CarouselMessage?.CarouselCardType as any)?.HSCROLL_CARDS ?? 1, album: ((proto.Message.InteractiveMessage as any).CarouselMessage?.CarouselCardType as any)?.ALBUM_IMAGE ?? 2 } as any)[msgAny.carouselCardType.toLowerCase()] ?? ((proto.Message.InteractiveMessage as any).CarouselMessage?.CarouselCardType as any)?.HSCROLL_CARDS ?? 1)
+			: (msgAny.carouselCardType ?? ((proto.Message.InteractiveMessage as any).CarouselMessage?.CarouselCardType as any)?.HSCROLL_CARDS ?? 1)
+		const interactiveMessage: any = {
+			carouselMessage: {
+				cards: await Promise.all(msgAny.cards.map(async (card: any) => {
+					let carouselHeader: any = {}
+					if (card?.product != null) {
+						carouselHeader.productMessage = await prepareProductMessage(card, options)
+					} else {
+						carouselHeader = await prepareWAMessageMedia(card as any, options).catch(() => ({}))
+					}
+					const isValidHeader = hasValidCarouselHeader(carouselHeader)
+					if (!isValidHeader) throw new Boom('Invalid media type for carousel card', { statusCode: 400 })
+					const carouselCard: any = {
+						nativeFlowMessage: prepareNativeFlowButtons({ ...card, nativeFlow: card.nativeFlow || card.buttons || [] }),
+						header: { title: card.title || '', subtitle: card.subtitle || '', hasMediaAttachment: isValidHeader }
+					}
+					const cardBodyText = card.text ?? card.body?.text ?? card.caption
+					if (cardBodyText != null) carouselCard.body = { text: cardBodyText }
+					if (card?.thumbnail) carouselCard.jpegThumbnail = card.thumbnail
+					Object.assign(carouselCard.header, carouselHeader)
+					if (card?.footer != null) carouselCard.footer = { text: card.footer }
+					return carouselCard
+				})),
+				carouselCardType,
+				messageVersion: 1
+			}
+		}
+		if ((msgAny?.text != null)) interactiveMessage.body = { text: msgAny.text }
+		if (msgAny?.footer != null) interactiveMessage.footer = { text: msgAny.footer }
+		m = { interactiveMessage } as any
+	}
 	if (hasOptionalProperty(message, 'viewOnce') && !!message.viewOnce) {
 		m = { viewOnceMessage: { message: m } }
 	}
