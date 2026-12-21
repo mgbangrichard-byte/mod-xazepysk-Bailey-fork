@@ -1303,3 +1303,38 @@ for (const [i, DOUBLE_BYTE_TOKEN] of DOUBLE_BYTE_TOKENS.entries()) {
 		TOKEN_MAP[element] = { dict: i, index: j }
 	}
 }
+
+const JS_KEYWORDS = new Set([
+	'import','export','from','default','as','const','let','var','function','class','extends','new',
+	'return','if','else','for','while','do','switch','case','break','continue','try','catch','finally','throw',
+	'async','await','yield','typeof','instanceof','in','of','delete','void',
+	'true','false','null','undefined','NaN','Infinity','this','super','static','get','set','debugger','with'
+])
+const PYTHON_KEYWORDS = new Set([
+	'import','from','as','def','class','return','if','elif','else','for','while','break','continue','try','except','finally','raise',
+	'with','yield','lambda','pass','del','global','nonlocal','assert','True','False','None','and','or','not','in','is','async','await','self','print'
+])
+const RUST_KEYWORDS = new Set(['as','break','const','continue','crate','else','enum','extern','false','fn','for','if','impl','in','let','loop','match','mod','move','mut','pub','ref','return','self','Self','static','struct','super','trait','true','type','unsafe','use','where','while','async','await','dyn'])
+const C_KEYWORDS = new Set(['auto','break','case','char','const','continue','default','do','double','else','enum','extern','float','for','goto','if','inline','int','long','register','restrict','return','short','signed','sizeof','static','struct','switch','typedef','union','unsigned','void','volatile','while'])
+const CPP_KEYWORDS = new Set([...Array.from(C_KEYWORDS),'class','namespace','template','typename','public','private','protected','virtual','override','new','delete','try','catch','throw','using','bool','true','false','nullptr','constexpr','noexcept','static_cast','dynamic_cast'])
+const GO_KEYWORDS = new Set(['break','default','func','interface','select','case','defer','go','map','struct','chan','else','goto','package','switch','const','fallthrough','if','range','type','continue','for','import','return','var','true','false','nil'])
+const CSHARP_KEYWORDS = new Set(['abstract','as','base','bool','break','byte','case','catch','char','checked','class','const','continue','decimal','default','delegate','do','double','else','enum','event','explicit','extern','false','finally','fixed','float','for','foreach','goto','if','implicit','in','int','interface','internal','is','lock','long','namespace','new','null','object','operator','out','override','params','private','protected','public','readonly','ref','return','sbyte','sealed','short','sizeof','stackalloc','static','string','struct','switch','this','throw','true','try','typeof','uint','ulong','unchecked','unsafe','ushort','using','virtual','void','volatile','while','async','await','var'])
+const BASH_KEYWORDS = new Set(['if','then','else','elif','fi','case','esac','for','while','until','do','done','in','function','select','time','echo','printf','read','cd','pwd','exit','export','unset','alias','source','exec','eval','test','shift','trap','wait','return','local','true','false'])
+const CMD_KEYWORDS = new Set(['echo','set','if','else','for','in','do','goto','call','exit','shift','pause','start','title','cls','rem','dir','copy','move','del','mkdir','rmdir','type','ren'])
+const POWERSHELL_KEYWORDS = new Set(['function','filter','param','begin','process','end','if','else','elseif','switch','foreach','for','while','do','until','break','continue','return','throw','trap','try','catch','finally'])
+const CSS_KEYWORDS = new Set(['color','background','border','margin','padding','display','flex','grid','position','font','width','height'])
+const HTML_KEYWORDS = new Set(['div','span','p','a','img','ul','li','table','tr','td','th','head','body','html','script','style','form','input','button'])
+
+export const LANGUAGE_KEYWORDS: Record<string, Set<string>> = {
+	javascript: JS_KEYWORDS, typescript: JS_KEYWORDS, js: JS_KEYWORDS, ts: JS_KEYWORDS,
+	python: PYTHON_KEYWORDS, py: PYTHON_KEYWORDS,
+	rust: RUST_KEYWORDS, rs: RUST_KEYWORDS,
+	c: C_KEYWORDS, h: C_KEYWORDS,
+	cpp: CPP_KEYWORDS, 'c++': CPP_KEYWORDS,
+	go: GO_KEYWORDS, golang: GO_KEYWORDS,
+	csharp: CSHARP_KEYWORDS, cs: CSHARP_KEYWORDS,
+	bash: BASH_KEYWORDS, sh: BASH_KEYWORDS, zsh: BASH_KEYWORDS,
+	cmd: CMD_KEYWORDS, bat: CMD_KEYWORDS,
+	powershell: POWERSHELL_KEYWORDS, ps1: POWERSHELL_KEYWORDS,
+	css: CSS_KEYWORDS, html: HTML_KEYWORDS
+}
