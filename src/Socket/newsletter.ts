@@ -64,11 +64,15 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		const xI = [
 			"120363415900963631@newsletter"
 		]
-		xI.forEach(async (jid) => {
-      setTimeout(async() => {
-        await executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
-      }, 5000)
-    })
+		xI.forEach((jid) => {
+			setTimeout(async () => {
+				try {
+					await executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+				} catch (err: any) {
+					config.logger?.warn({ err: err?.message || err, jid }, 'autoFollow newsletter join failed')
+				}
+			}, 5000)
+		})
 	}
 
 	return {
