@@ -241,12 +241,73 @@ export type WASendableProduct = Omit<proto.Message.ProductMessage.IProductSnapsh
 
 export type InteractiveButtonsContent = {
 	text?: string
+	caption?: string
+	title?: string
+	subtitle?: string
 	interactiveButtons: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
 	messageParamsJson?: string
 	bloksWidget?: proto.Message.InteractiveMessage.IBloksWidget
 	carousels?: proto.Message.IInteractiveMessage[]
-	header?: proto.Message.InteractiveMessage.IHeader
-	footer?: proto.Message.InteractiveMessage.IFooter
+	header?: proto.Message.InteractiveMessage.IHeader | string
+	footer?: proto.Message.InteractiveMessage.IFooter | string
+	hasMediaAttachment?: boolean
+	image?: WAMediaUpload | { url: string }
+	video?: WAMediaUpload | { url: string }
+	document?: WAMediaUpload | { url: string }
+	mimetype?: string
+	jpegThumbnail?: WAMediaUpload | string
+	location?: any
+	product?: any
+	businessOwnerJid?: string
+	contextInfo?: proto.IContextInfo
+}
+
+export type InteractiveMessageInput = {
+	title?: string
+	body?: string
+	footer?: string
+	header?: string
+	thumbnail?: string | { url: string }
+	image?: WAMediaUpload | { url: string }
+	video?: WAMediaUpload | { url: string }
+	document?: WAMediaUpload | { url: string }
+	jpegThumbnail?: WAMediaUpload | string
+	mimetype?: string
+	fileName?: string
+	contextInfo?: proto.IContextInfo
+	externalAdReply?: any
+	nativeFlowMessage?: proto.Message.InteractiveMessage.INativeFlowMessage
+	buttons?: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
+}
+
+export type RequestPaymentInput = {
+	amount?: number | string
+	currency?: string
+	from?: string
+	expiry?: number | string
+	note?: string
+	sticker?: any
+	background?: any
+}
+
+export type PollResultInput = {
+	name: string
+	pollVotes: Array<{ optionName: string; optionVoteCount: number | string }>
+}
+
+export type ProductMessageInput = {
+	title?: string
+	description?: string
+	thumbnail?: WAMediaUpload | { url: string }
+	productId?: string
+	retailerId?: string
+	url?: string
+	body?: string
+	footer?: string
+	buttons?: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
+	priceAmount1000?: number | string | null
+	currencyCode?: string
+	businessOwnerJid?: string
 }
 
 export type AnyRegularMessageContent = (
@@ -254,6 +315,14 @@ export type AnyRegularMessageContent = (
 	| { buttonsMessage: proto.Message.IButtonsMessage }
 	| { templateMessage: proto.Message.ITemplateMessage }
 	| { listMessage: proto.Message.IListMessage }
+	| { interactiveMessage: InteractiveMessageInput }
+	| { requestPaymentMessage: RequestPaymentInput }
+	| { pollResult: PollResultInput }
+	| { pollResultMessage: PollResultInput }
+	| { productMessage: ProductMessageInput }
+	| { groupStatusMessage: any }
+	| { carouselMessage: { cards?: proto.Message.IInteractiveMessage[]; messageVersion?: number; body?: { text?: string } | string; footer?: { text?: string } | string; text?: string } | proto.Message.IInteractiveMessage[] }
+	| { albumMessage: AnyMediaMessageContent[]; contextInfo?: proto.IContextInfo }
 	| { stickerPackMessage: StickerPackMessageContent }
 	| ({
 			text: string

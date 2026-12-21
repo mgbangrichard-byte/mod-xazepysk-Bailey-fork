@@ -1536,7 +1536,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				}
 				return { type: 'image', image: raw }
 			})
-			const wrapped: any = prepareVerticalAlbumMessage({ items: albumItems as any, verificationMetadata: options.verificationMetadata } as any)
+			const wrapped: any = prepareVerticalAlbumMessage({ items: albumItems as any, verificationMetadata: options.verificationMetadata })
 			const userJid = authState.creds.me!.id
 			const fullMsg = generateWAMessageFromContent(jid, wrapped, {
 				logger,
