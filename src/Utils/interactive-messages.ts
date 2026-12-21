@@ -302,3 +302,104 @@ export const getInteractiveResponse = (
 
 	return undefined
 }
+
+/**
+ * Convenience builders for common interactive payload shapes (additive, plogme-inspired).
+ * These return objects that can be passed directly to sendMessage().
+ */
+
+export const buildInteractiveMessage = (input: {
+	body?: string
+	footer?: string
+	header?: string
+	title?: string
+	thumbnail?: string | { url: string }
+	image?: any
+	video?: any
+	document?: any
+	mimetype?: string
+	fileName?: string
+	jpegThumbnail?: any
+	nativeFlowMessage?: proto.Message.InteractiveMessage.INativeFlowMessage
+	buttons?: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
+	contextInfo?: proto.IContextInfo
+	externalAdReply?: any
+}) => ({ interactiveMessage: input })
+
+export const buildInteractiveButtonsMessage = (input: {
+	text?: string
+	caption?: string
+	title?: string
+	subtitle?: string
+	footer?: string
+	interactiveButtons: NativeFlowButton[] | proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
+	header?: any
+	hasMediaAttachment?: boolean
+	image?: any
+	video?: any
+	document?: any
+	mimetype?: string
+	jpegThumbnail?: any
+	location?: any
+	product?: any
+	businessOwnerJid?: string
+	contextInfo?: proto.IContextInfo
+}) => ({
+	interactiveButtons: (input.interactiveButtons || []).map((b: any) => ('name' in b && !('type' in b)) ? b : buildNativeFlowButton(b as NativeFlowButton)),
+	text: input.text ?? input.caption,
+	title: input.title,
+	subtitle: input.subtitle,
+	footer: input.footer,
+	header: input.header,
+	hasMediaAttachment: input.hasMediaAttachment,
+	image: input.image,
+	video: input.video,
+	document: input.document,
+	mimetype: input.mimetype,
+	jpegThumbnail: input.jpegThumbnail,
+	location: input.location,
+	product: input.product,
+	businessOwnerJid: input.businessOwnerJid,
+	contextInfo: input.contextInfo
+})
+
+export const buildListMessage = (listMessage: proto.Message.IListMessage) => ({ listMessage })
+
+export const buildTemplateMessage = (templateMessage: proto.Message.ITemplateMessage) => ({ templateMessage })
+
+export const buildButtonsMessage = (buttonsMessage: proto.Message.IButtonsMessage) => ({ buttonsMessage })
+
+export const buildCarouselMessage = (cards: proto.Message.IInteractiveMessage[], body?: string, footer?: string) => ({
+	interactiveMessage: {
+		body: { text: body || '' },
+		footer: { text: footer || '' },
+		carouselMessage: { cards, messageVersion: 1 }
+	} as any
+})
+
+export const buildProductMessage = (productMessage: {
+	title?: string
+	description?: string
+	thumbnail?: any
+	productId?: string
+	retailerId?: string
+	url?: string
+	body?: string
+	footer?: string
+	buttons?: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[]
+	priceAmount1000?: number | string | null
+	currencyCode?: string
+	businessOwnerJid?: string
+}) => ({ productMessage })
+
+export const buildRequestPaymentMessage = (requestPaymentMessage: {
+	amount?: number | string
+	currency?: string
+	from?: string
+	expiry?: number | string
+	note?: string
+	sticker?: any
+	background?: any
+}) => ({ requestPaymentMessage })
+
+export const buildPollResultMessage = (pollResult: { name: string; pollVotes: Array<{ optionName: string; optionVoteCount: number | string }> }) => ({ pollResult })

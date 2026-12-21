@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto'
 import NodeCache from '@cacheable/node-cache'
 import { Boom } from '@hapi/boom'
 import { proto } from '../../WAProto/index.js'
@@ -37,6 +38,7 @@ import {
 	unixTimestampSeconds
 } from '../Utils'
 import { getUrlInfo } from '../Utils/link-preview'
+import { prepareVerticalAlbumMessage } from '../Utils/rich-message-utils'
 import { makeKeyedMutex, makeMutex } from '../Utils/make-mutex'
 import { getMessageReportingToken, shouldIncludeReportingToken } from '../Utils/reporting-utils'
 import {
@@ -1217,12 +1219,26 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			return 'list_response'
 		} else if (message.buttonsResponseMessage) {
 			return 'buttons_response'
+		} else if (message.buttonsMessage) {
+			return 'buttons'
+		} else if (message.templateMessage) {
+			return 'template'
 		} else if (message.orderMessage) {
 			return 'order'
 		} else if (message.productMessage) {
 			return 'product'
+		} else if (message.interactiveMessage) {
+			return 'interactive'
 		} else if (message.interactiveResponseMessage) {
 			return 'native_flow_response'
+		} else if (message.albumMessage) {
+			return 'album'
+		} else if (message.requestPaymentMessage) {
+			return 'request_payment'
+		} else if (message.pollResultSnapshotMessage) {
+			return 'poll_result'
+		} else if (message.groupStatusMessageV2 || message.groupStatusMessage) {
+			return 'group_story'
 		} else if (message.groupInviteMessage) {
 			return 'url'
 		}
@@ -1357,6 +1373,49 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 						: disappearingMessagesInChat
 				await groupToggleEphemeral(jid, value)
 			} else {
+				// plogme-style album send: array of media items -> send parent album + children with association
+				const albumItems: any = (content as any).albumMessage && Array.isArray((content as any).albumMessage)
+					? (content as any).albumMessage
+					: (Array.isArray((content as any).album) ? (content as any).album : null)
+				if (albumItems) {
+					const imageCount = albumItems.filter((a: any) => 'image' in a).length
+					const videoCount = albumItems.filter((a: any) => 'video' in a).length
+					const album = generateWAMessageFromContent(
+						jid,
+						{
+							messageContextInfo: { messageSecret: randomBytes(32) },
+							albumMessage: { expectedImageCount: imageCount, expectedVideoCount: videoCount }
+						} as any,
+						{ userJid, ...options } as any
+					)
+					await relayMessage(jid, album.message!, { messageId: album.key.id!, ...options } as any)
+					for (let item of albumItems) {
+						const ctxInfo = (content as any).contextInfo
+						if (ctxInfo && Object.keys(ctxInfo).length > 0 && !(item as any).contextInfo) {
+							item = { ...item, contextInfo: ctxInfo }
+						}
+						const msg = await generateWAMessage(jid, item, {
+							logger,
+							userJid,
+							upload: waUploadToServer,
+							mediaCache: config.mediaCache,
+							options: config.options,
+							...options,
+							messageId: generateMessageIDV2(sock.user?.id)
+						} as any)
+						;(msg.message as any).messageContextInfo = {
+							...(msg.message as any).messageContextInfo,
+							messageSecret: randomBytes(32),
+							messageAssociation: {
+								associationType: 1,
+								parentMessageKey: album.key
+							}
+						}
+						await relayMessage(jid, msg.message!, { messageId: msg.key.id!, ...options } as any)
+					}
+					return album
+				}
+
 				const fullMsg = await generateWAMessage(jid, content, {
 					logger,
 					userJid,
@@ -1461,6 +1520,37 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			msgs.participant = opts.pn
 			msgs.status = 2
 			return ev.emit('messages.upsert', { messages: [msgs], type: 'notify' as const })
+		},
+		sendAlbumMessage: async (jid: string, medias: any[] = [], options: any = {}) => {
+			if (!jid) throw new Boom('sendAlbumMessage requires a target JID', { statusCode: 400 })
+			if (!Array.isArray(medias) || medias.length < 2) {
+				throw new Boom('sendAlbumMessage requires at least two media items', { statusCode: 400 })
+			}
+			const albumItems = medias.map((media: any) => {
+				const raw = media?.type && media?.data ? media.data : (media?.image ?? media)
+				if (media?.video || media?.type === 'video') {
+					const video = media?.video || raw
+					const sourceUrl = typeof video === 'string' ? video : (video?.url || video?.videoUrl || '')
+					if (!sourceUrl) throw new Boom('Each video album item requires a video URL', { statusCode: 400 })
+					return { type: 'video', video: { ...(typeof video === 'object' ? video : {}), url: sourceUrl } }
+				}
+				return { type: 'image', image: raw }
+			})
+			const wrapped: any = prepareVerticalAlbumMessage({ items: albumItems as any, verificationMetadata: options.verificationMetadata })
+			const userJid = authState.creds.me!.id
+			const fullMsg = generateWAMessageFromContent(jid, wrapped, {
+				logger,
+				userJid,
+				messageId: options.messageId || generateMessageIDV2(authState.creds.me?.id || jid),
+				...options
+			} as any)
+			await relayMessage(jid, fullMsg.message!, { messageId: fullMsg.key.id!, ...options } as any)
+			if (config.emitOwnEvents) {
+				process.nextTick(async () => {
+					await messageMutex.mutex(async () => upsertMessage(fullMsg, 'append'))
+				})
+			}
+			return fullMsg
 		},
 		sendMessageMembers: async (groupJid: string, content: proto.IMessage, opts: any) => {
 			const { participants } = await groupMetadata(groupJid)
