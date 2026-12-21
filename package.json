@@ -1,141 +1,95 @@
 {
-  "name": "@xazepysk/wbails-v2",
+  "name": "plogme",
+  "version": "2.1.0",
+  "description": "Production-ready Baileys fork ⚉ with AI groups, Meta AI prompting, safe compositing fallbacks, rich responses, interactive messages, albums, newsletters, and communities — without antiban wrappers.",
+  "main": "lib/index.js",
   "type": "module",
-  "version": "0.0.1",
-  "description": "A WebSocket client for interacting with WhatsApp Web.",
-  "keywords": [
-    "whatsapp",
-    "whatsapp-web",
-    "whatsapp-api",
-    "whatsapp-bot",
-    "whatsapp-automation",
-    "whatsapp-websocket",
-    "whatsapp-messaging",
-    "whatsapp-business",
-    "whatsapp-business-api",
-    "whatsapp-catalog",
-    "whatsapp-groups",
-    "whatsapp-communities",
-    "whatsapp-media",
-    "whatsapp-native-flow",
-    "whatsapp-interactive-messages",
-    "whatsapp-buttons",
-    "whatsapp-graphql",
-    "graphql-over-websocket",
-    "typescript",
-    "websocket",
-    "baileys",
-    "baileys-fork",
-    "libsignal",
-    "nodejs",
-    "automation"
-  ],
-  "homepage": "https://github.com/XazepysK/wbails-v2/",
+  "scripts": {
+    "preinstall": "node ./engine-requirements.js",
+    "test": "node --test",
+    "obfuscate": "node tools/obfuscate.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/XazepysK/wbails-v2.git"
-  },
-  "license": "MIT",
-  "author": {
-    "name": "ZanLugner",
-    "url": "https://github.com/xazepysk"
-  },
-  "main": "lib/index.js",
-  "types": "lib/index.d.ts",
-  "bin": "lib/Cli/index.js",
-  "exports": {
-    ".": {
-      "types": "./lib/index.d.ts",
-      "import": "./lib/index.js",
-      "default": "./lib/index.js"
-    },
-    "./package.json": "./package.json",
-    "./WAProto": {
-      "types": "./WAProto/index.d.ts",
-      "import": "./WAProto/index.js",
-      "default": "./WAProto/index.js"
-    }
+    "url": "https://github.com/crysnovax/bailey"
   },
   "files": [
     "lib/**/*",
     "WAProto/**/*",
     "engine-requirements.js"
   ],
-  "scripts": {
-    "build:all": "npm run build && npm run build:docs",
-    "build:docs": "typedoc",
-    "build": "tsc -P tsconfig.build.json && node -e \"require('fs').mkdirSync('lib/Cli',{recursive:true});\" && tsc-esm-fix --tsconfig=tsconfig.build.json --ext=.js",
-    "changelog:last": "conventional-changelog -p angular -r 2",
-    "changelog:preview": "conventional-changelog -p angular -u",
-    "changelog:update": "conventional-changelog -p angular -i CHANGELOG.md -s -r 0",
-    "example": "tsx ./Example/example.ts",
-    "gen:protobuf": "sh WAProto/GenerateStatics.sh",
-    "format": "prettier --write \"src/**/*.{ts,js,json,md}\"",
-    "lint": "tsc && eslint src",
-    "lint:fix": "npm run format && npm run lint -- --fix",
-    "prepack": "npm run build",
-    "prepare": "npm run build",
-    "preinstall": "node ./engine-requirements.js",
-    "release": "release-it",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --testMatch '**/*.test.ts'",
-    "test:e2e": "NODE_TLS_REJECT_UNAUTHORIZED=0 node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand --forceExit --testMatch '**/*.test-e2e.ts'",
-    "update:version": "tsx ./scripts/update-version.ts"
-  },
+  "keywords": [
+    "automation",
+    "baileys",
+    "baileys-fork",
+    "baileys-mod",
+    "crysnova ai",
+    "cody ai",
+    "bot-planning-replay",
+    "plogme",
+    "interactive-messages",
+    "js-whatsapp",
+    "meta-compositing",
+    "multi-device",
+    "rich-messages",
+    "welcome-flow",
+    "whatsapp",
+    "whatsapp-api",
+    "whatsapp-bot",
+    "whatsapp-chat",
+    "whatsapp-group",
+    "whatsapp-web"
+  ],
+  "homepage": "https://www.npmjs.com/package/plogme/",
+  "author": "plogme",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
+    "@adiwajshing/keyed-db": "^0.2.4",
     "@cacheable/node-cache": "^1.4.0",
     "@hapi/boom": "^9.1.3",
     "async-mutex": "^0.5.0",
-    "libsignal": "github:XazepysK/libsignal-node",
-    "lru-cache": "^11.1.0",
+    "cache-manager": "^7.2.8",
+    "fflate": "^0.8.2",
+    "libsignal": "^6.0.0",
+    "long": "^5.2.3",
+    "lru-cache": "^11.2.6",
     "music-metadata": "^11.12.3",
-    "p-queue": "^9.0.0",
-    "pino": "^9.6",
+    "p-queue": "^9.1.0",
+    "pino": "^9.6.0",
     "protobufjs": "^7.5.6",
-    "whatsapp-rust-bridge": "0.5.4",
-    "ws": "^8.13.0"
-  },
-  "devDependencies": {
-    "@eslint/eslintrc": "^3.3.1",
-    "@eslint/js": "^9.31.0",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^20.9.0",
-    "@types/ws": "^8.0.0",
-    "@typescript-eslint/eslint-plugin": "^8",
-    "@typescript-eslint/parser": "^8",
-    "@whiskeysockets/eslint-config": "^1.0.0",
-    "conventional-changelog": "^7.1.1",
-    "conventional-changelog-angular": "^8.0.0",
-    "esbuild-register": "^3.6.0",
-    "eslint": "^9",
-    "eslint-config-prettier": "^10.1.2",
-    "eslint-plugin-prettier": "^5.4.0",
-    "jest": "^30.0.5",
-    "jimp": "^1.6.1",
-    "jiti": "^2.4.2",
-    "json": "^11.0.0",
-    "link-preview-js": "^3.0.0",
-    "lru-cache": "^11.1.0",
-    "open": "^8.4.2",
-    "pino-pretty": "^13.1.1",
-    "prettier": "^3.5.3",
-    "protobufjs-cli": "^1.1.3",
-    "release-it": "^20.0.1",
-    "ts-jest": "^29.4.0",
-    "tsc-esm-fix": "^3.1.2",
-    "tsx": "^4.20.3",
-    "typedoc": "^0.27.9",
-    "typedoc-plugin-markdown": "4.4.2",
-    "typescript": "^5.8.2"
+    "whatsapp-rust-bridge": "0.5.5",
+    "ws": "^8.19.0"
   },
   "peerDependencies": {
-    "audio-decode": "^2.1.3",
+    "@napi-rs/image": "~1.12.0",
+    "audio-decode": "^2.2.3",
+    "better-sqlite3": "^11.0.0",
     "jimp": "^1.6.1",
-    "link-preview-js": "^3.0.0"
+    "link-preview-js": "^3.0.0",
+    "sharp": "*"
   },
-  "optionalDependencies": {
-    "sharp": "*",
-    "wa-sticker-formatter": "^4.4.4"
+  "peerDependenciesMeta": {
+    "@napi-rs/image": {
+      "optional": true
+    },
+    "audio-decode": {
+      "optional": true
+    },
+    "better-sqlite3": {
+      "optional": true
+    },
+    "jimp": {
+      "optional": true
+    },
+    "link-preview-js": {
+      "optional": true
+    }
   },
+  "packageManager": "yarn@4.9.2",
+  "types": "lib/index.d.ts",
   "resolutions": {
     "ajv@npm:^6.12.4": "^6.14.0",
     "basic-ftp": "^5.2.4",
@@ -165,26 +119,7 @@
     "underscore": "^1.13.8",
     "yaml@npm:^2.6.1": "^2.8.4"
   },
-  "peerDependenciesMeta": {
-    "audio-decode": {
-      "optional": true
-    },
-    "jimp": {
-      "optional": true
-    },
-    "link-preview-js": {
-      "optional": true
-    },
-    "sharp": {
-      "optional": true
-    }
-  },
-  "packageManager": "yarn@4.9.2",
-  "engines": {
-    "node": ">=20.0.0"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://npm.pkg.github.com"
+  "devDependencies": {
+    "javascript-obfuscator": "^4.1.1"
   }
 }
