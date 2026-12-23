@@ -1,7 +1,7 @@
 {
-  "name": "@xazepysk/wbails-v2",
+  "name": "plogme",
   "version": "0.0.2",
-  "description": "Production-ready Baileys fork \u2689 with AI groups, Meta AI prompting, safe compositing fallbacks, rich responses, interactive messages, albums, newsletters, and communities \u2014 without antiban wrappers. (mod-xazepysk-Bailey-fork, plogme base)",
+  "description": "Plogme mod (mod-xazepysk-Bailey-fork) - Baileys fork base with HEX/wbails/whiskey ports",
   "main": "lib/index.js",
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/crysnovax/bailey"
+    "url": "https://github.com/mgbangrichard-byte/mod-xazepysk-Bailey-fork"
   },
   "files": [
     "lib/**/*",
